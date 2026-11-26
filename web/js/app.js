@@ -979,13 +979,27 @@ function prescriptionApp() {
                 return;
             }
             this.ocrLoading = true;
-            this.ocrStatus = '처방전 분석 중... (5~15초)';
-            try {
+            // 사진 인식 서버(Render)는 무료 요금제라 15분 넘게 안 쓰면 잠든다 — 처음 한 번은 깨어나는 데
+            // 30초~1분 걸린다(2026-11-26 비용 절감으로 Free 전환). 기다리는 동안 안내를 바꾸고,
+            // 깨어나는 중에 끊기면(네트워크 오류·5xx) 한 번 다시 보낸다.
+            this.ocrStatus = '처방전 분석 중... (보통 5~15초 · 한동안 안 썼으면 처음엔 최대 1분)';
+            const wakeTimer = setTimeout(() => {
+                if (this.ocrLoading) this.ocrStatus = '사진 인식 서버를 깨우는 중이에요... 잠시만 기다려 주세요 (최대 1분)';
+            }, 15000);
+            const send = () => {
                 const fd = new FormData();
                 fd.append('file', file);
-                const res = await fetch(OCR_API_URL.replace(/\/$/, '') + '/api/ocr-prescription', {
-                    method: 'POST', body: fd
-                });
+                return fetch(OCR_API_URL.replace(/\/$/, '') + '/api/ocr-prescription', { method: 'POST', body: fd });
+            };
+            try {
+                let res;
+                try {
+                    res = await send();
+                    if (res.status >= 500) throw new Error('server ' + res.status);
+                } catch (first) {
+                    this.ocrStatus = '서버가 막 깨어났어요 — 한 번 더 보내는 중...';
+                    res = await send();
+                }
                 if (!res.ok) {
                     let detail = res.status;
                     try { detail = (await res.json()).detail || detail; } catch (e) {}
@@ -997,8 +1011,9 @@ function prescriptionApp() {
                 const unmatched = this.drugs.filter(d => d.name && !d.unitPrice).length;
                 this.ocrStatus = `✓ ${n}개 약품 인식${unmatched ? ` · 약가 미확인 ${unmatched}개(직접 확인)` : ''} — 가산조건 확인 후 계산하세요`;
             } catch (err) {
-                this.ocrStatus = '인식 실패: ' + (err.message || err);
+                this.ocrStatus = '인식 실패: ' + (err.message || err) + ' — 잠시 뒤 다시 찍어 주세요';
             } finally {
+                clearTimeout(wakeTimer);
                 this.ocrLoading = false;
                 input.value = '';
             }
