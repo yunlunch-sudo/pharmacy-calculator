@@ -1439,6 +1439,7 @@ function prescriptionApp() {
             const age = this.age !== null ? this.age : 30;
 
             const inp = {
+                date: feeDateKey(),
                 days: this.maxDays,
                 age: age,
                 hour: hour,

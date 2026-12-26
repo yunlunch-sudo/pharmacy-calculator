@@ -7,7 +7,7 @@
     <script src="calculator.js"></script>
 </head>
 <body>
-<h2>처방조제료 계산기 JS 검증 (22개 케이스)</h2>
+<h2>처방조제료 계산기 JS 검증 (2026년 22개 + 2027년 15개)</h2>
 <pre id="output"></pre>
 <script>
 const testCases = [
@@ -33,6 +33,22 @@ const testCases = [
     { name: "13세/14일/달빛/평일18시", inp: {days:14,age:13,hour:18,isHoliday:false,isSaturday:false,isPowder:false,powderDays:0,hasNarcotic:false,hasTopical:false,hasInjection:false,topicalOnly:false,injectionOnly:false,isNonFaceToFace:false,isMoonlightPharmacy:true}, expected: 18760 },
     { name: "1세/외용단일/평일08시/달빛", inp: {days:1,age:1,hour:8,isHoliday:false,isSaturday:false,isPowder:false,powderDays:0,hasNarcotic:false,hasTopical:false,hasInjection:false,topicalOnly:true,injectionOnly:false,isNonFaceToFace:false,isMoonlightPharmacy:true}, expected: 8120 },
     { name: "4세/28일/가루5일/평일15시", inp: {days:28,age:4,hour:15,isHoliday:false,isSaturday:false,isPowder:true,powderDays:5,hasNarcotic:false,hasTopical:false,hasInjection:false,topicalOnly:false,injectionOnly:false,isNonFaceToFace:false,isMoonlightPharmacy:false}, expected: 15480 },
+    // 2027년 — 약사공론·데일리팜에 보도된 조견표 금액
+    { name: "2027 1일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:1}, expected: 6380 },
+    { name: "2027 2일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:2}, expected: 6620 },
+    { name: "2027 3일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:3}, expected: 7280 },
+    { name: "2027 5일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:5}, expected: 8090 },
+    { name: "2027 7일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:7}, expected: 8980 },
+    { name: "2027 10일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:10}, expected: 9910 },
+    { name: "2027 14일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:14}, expected: 11880 },
+    { name: "2027 15일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:15}, expected: 12020 },
+    { name: "2027 30일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:30}, expected: 14970 },
+    { name: "2027 60일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:60}, expected: 19750 },
+    { name: "2027 90일/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:90}, expected: 21220 },
+    { name: "2027 91일 이상/평일주간", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:91}, expected: 21770 },
+    { name: "2027 3일/가루", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:3,isPowder:true}, expected: 8120 },
+    { name: "2027 3일/마약", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:3,hasNarcotic:true}, expected: 7570 },
+    { name: "2027 3일/비대면 (관리료 없음)", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:3,isNonFaceToFace:true}, expected: 7280 },
 ];
 
 let passed = 0;
@@ -40,7 +56,7 @@ let failed = 0;
 let output = '';
 
 for (const tc of testCases) {
-    const result = calculate(tc.inp);
+    const result = calculate({ date: '2026-12-31', ...tc.inp });
     const actual = result.totalFee;
     const ok = actual === tc.expected;
     if (ok) passed++;

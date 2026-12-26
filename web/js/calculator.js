@@ -11,11 +11,16 @@ function itemWon(baseScore, multiplier, ci) {
     return roundTo10(baseScore * multiplier * ci);
 }
 
+// inp.date: 조제일 'YYYY-MM-DD' (생략하면 오늘) — 환산지수·비대면 규칙이 이 날짜로 정해진다
 function calculate(inp) {
+    const dateKey = inp.date || feeDateKey();
+    // 비대면 시범사업(2026년까지): 가산 없음 + 관리료. 2027년부터는 대면과 같은 가산.
+    const isRemotePilot = inp.isNonFaceToFace && dateKey < NON_FACE_PILOT_END;
+
     const result = {
         items: [],
         totalScore: 0,
-        conversionIndex: CONVERSION_INDEX,
+        conversionIndex: getConversionIndex(dateKey),
         dispensingFee: 0,
         nonFaceToFaceFee: 0,
         totalFee: 0,
@@ -34,7 +39,7 @@ function calculate(inp) {
     // === 1: 배수 결정 ===
     let bcMultiplier, dMultiplier;
 
-    if (inp.isNonFaceToFace) {
+    if (isRemotePilot) {
         bcMultiplier = 1.0;
         dMultiplier = 1.0;
         result.appliedConditions.push("비대면 조제 -> 가산 미적용");
@@ -63,7 +68,7 @@ function calculate(inp) {
     const effectivePowderDays = inp.powderDays > 0 ? inp.powderDays : inp.days;
     const powderScores = FEE_TABLE[getDaysKey(effectivePowderDays)];
 
-    if (isPediatric && inp.isPowder && !inp.isNonFaceToFace) {
+    if (isPediatric && inp.isPowder && !isRemotePilot) {
         const daScore = powderScores.Da;
         if (isPediatricLateNight) {
             applyPediatric = true;
@@ -75,7 +80,7 @@ function calculate(inp) {
             applyPowder = true;
             result.appliedConditions.push(`소아+가루약 -> 가루약가산 선택 (Da ${daScore} > +${PEDIATRIC_EXTRA})`);
         }
-    } else if (isPediatric && !inp.isNonFaceToFace) {
+    } else if (isPediatric && !isRemotePilot) {
         applyPediatric = true;
         result.appliedConditions.push(`소아가산 (6세미만) -> B+${PEDIATRIC_EXTRA}`);
     } else if (inp.isPowder) {
@@ -183,9 +188,13 @@ function calculate(inp) {
         (sum, item) => sum + itemWon(item.baseScore, item.multiplier, ci), 0
     );
 
-    if (inp.isNonFaceToFace) {
+    if (isRemotePilot) {
         result.nonFaceToFaceFee = NON_FACE_TO_FACE_FEE;
         result.appliedConditions.push(`비대면 시범사업관리료 +${NON_FACE_TO_FACE_FEE.toLocaleString()}원`);
+    }
+
+    if (inp.isNonFaceToFace && !isRemotePilot) {
+        result.appliedConditions.push("비대면 조제 -> 2027년부터 관리료 폐지, 야간·공휴·소아 가산은 대면과 동일");
     }
 
     result.totalFee = result.dispensingFee + result.nonFaceToFaceFee;

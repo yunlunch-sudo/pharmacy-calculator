@@ -14,6 +14,7 @@ JS 원본 로직 포팅:
 - web/js/calculator.js  → calculate()  (처방조제료)
 - web/js/app.js         → 약품비 / 약값총액 / 본인부담금
 """
+import datetime
 import json
 import math
 import os
@@ -22,8 +23,10 @@ import sys
 # ─────────────────────────────────────────────────────────────
 # 1. 점수표 / 상수  (fee_table.js)
 # ─────────────────────────────────────────────────────────────
-CONVERSION_INDEX = 105.5      # 환산지수 (원/점)
-NON_FACE_TO_FACE_FEE = 1100   # 비대면 시범사업관리료 (고정)
+# 연도별 환산지수 (원/점) — 조제일(date) 기준. 최신이 위.
+CONVERSION_INDEXES = [("2027-01-01", 109.4), ("2026-01-01", 105.5)]
+NON_FACE_TO_FACE_FEE = 1100   # 비대면 시범사업관리료 (2026-12-31 조제분까지)
+NON_FACE_PILOT_END = "2027-01-01"
 PEDIATRIC_EXTRA = 6.67        # 소아가산 추가 점수
 
 DAYS_RANGES = [
@@ -95,6 +98,13 @@ def item_won(base_score, multiplier, ci):
     return round_to_10(base_score * multiplier * ci)
 
 
+def get_conversion_index(date_key):
+    for start, index in CONVERSION_INDEXES:
+        if date_key >= start:
+            return index
+    return CONVERSION_INDEXES[-1][1]
+
+
 # ─────────────────────────────────────────────────────────────
 # 2. 처방조제료 계산  (calculator.js)
 # ─────────────────────────────────────────────────────────────
@@ -103,8 +113,11 @@ def calculate_fee(inp):
     days = inp["days"]
     age = inp["age"]
     hour = inp["hour"]
+    # 조제일 'YYYY-MM-DD' (생략하면 오늘). 지난 처방을 대조할 때는 꼭 넣을 것.
+    date_key = inp.get("date") or datetime.date.today().isoformat()
+    is_remote_pilot = g("isNonFaceToFace") and date_key < NON_FACE_PILOT_END
 
-    result = {"items": [], "conversionIndex": CONVERSION_INDEX,
+    result = {"items": [], "conversionIndex": get_conversion_index(date_key),
               "dispensingFee": 0, "nonFaceToFaceFee": 0, "totalFee": 0,
               "appliedConditions": []}
 
@@ -119,7 +132,7 @@ def calculate_fee(inp):
     cond = result["appliedConditions"]
 
     # 1. 배수 결정
-    if g("isNonFaceToFace"):
+    if is_remote_pilot:
         bc_mult = d_mult = 1.0
         cond.append("비대면 조제 → 가산 미적용")
     elif is_ped_late:
@@ -138,7 +151,7 @@ def calculate_fee(inp):
     eff_powder_days = g("powderDays", 0) if g("powderDays", 0) > 0 else days
     powder_scores = FEE_TABLE[get_days_key(eff_powder_days)]
 
-    if is_pediatric and g("isPowder") and not g("isNonFaceToFace"):
+    if is_pediatric and g("isPowder") and not is_remote_pilot:
         da = powder_scores["Da"]
         if is_ped_late:
             apply_ped = True
@@ -149,7 +162,7 @@ def calculate_fee(inp):
         else:
             apply_powder = True
             cond.append(f"소아+가루약 → 가루약가산 선택 (Da {da} > +{PEDIATRIC_EXTRA})")
-    elif is_pediatric and not g("isNonFaceToFace"):
+    elif is_pediatric and not is_remote_pilot:
         apply_ped = True
         cond.append(f"소아가산 (6세미만) → B+{PEDIATRIC_EXTRA}")
     elif g("isPowder"):
@@ -199,7 +212,7 @@ def calculate_fee(inp):
         it["won"] = item_won(it["baseScore"], it["multiplier"], ci)
     result["dispensingFee"] = sum(it["won"] for it in result["items"])
 
-    if g("isNonFaceToFace"):
+    if is_remote_pilot:
         result["nonFaceToFaceFee"] = NON_FACE_TO_FACE_FEE
         cond.append(f"비대면 시범사업관리료 +{NON_FACE_TO_FACE_FEE:,}원")
 

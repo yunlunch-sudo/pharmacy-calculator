@@ -1,13 +1,30 @@
 /**
- * 2026년도 약국 조제수가 점수표 및 상수 정의
+ * 약국 조제수가 점수표 및 상수 정의
  * Python fee_table.py → JS 포팅
  */
 
-// 환산지수 (원/점)
-const CONVERSION_INDEX = 105.5;
+// 연도별 환산지수 (원/점) — 조제일 기준 자동 적용. 해마다 맨 위에 한 줄 추가.
+// 점수표가 그대로인 해만 이렇게 처리할 수 있다 (2026·2027은 점수 동일).
+const CONVERSION_INDEXES = [
+    { from: '2027-01-01', index: 109.4 },
+    { from: '2026-01-01', index: 105.5 },
+];
 
-// 비대면 시범사업관리료 (원, 고정)
+// 비대면 시범사업관리료 (원, 고정) — 2026-12-31 조제분까지.
+// 2027-01-01부터 관리료 폐지, 대면과 같은 야간·공휴·소아 가산 적용.
 const NON_FACE_TO_FACE_FEE = 1100;
+const NON_FACE_PILOT_END = '2027-01-01';
+
+// 'YYYY-MM-DD' (현지 날짜)
+function feeDateKey(date) {
+    const d = date || new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getConversionIndex(dateKey) {
+    const row = CONVERSION_INDEXES.find(r => dateKey >= r.from);
+    return (row || CONVERSION_INDEXES[CONVERSION_INDEXES.length - 1]).index;
+}
 
 // 소아가산 추가 점수 (B에 가산)
 const PEDIATRIC_EXTRA = 6.67;
