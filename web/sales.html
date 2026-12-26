@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>일반약 판매 기록 - 윤약국</title>
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <script defer src="js/alpine.min.js?v=20261226b"></script>
+    <script src="js/xlsx.full.min.js?v=0.18.5"></script>
+    <script src="js/sales.js?v=20261226b"></script>
+    <link rel="stylesheet" href="css/prescription.css?v=20261226b">
+    <link rel="stylesheet" href="css/sales.css?v=20261226b">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0f766e">
+    <link rel="icon" href="icons/icon-192.png">
+</head>
+<body x-data="salesApp()">
+<div class="container">
+<div class="card">
+    <div class="header">일반약 판매 기록</div>
+    <div class="notice no-print">포스가 안 될 때 쓰는 기록장입니다. 결제는 되지 않으니 카드 단말기나 현금으로 따로 받아 주세요.</div>
+    <div x-show="error" x-cloak x-text="error" class="section warn"></div>
+
+    <div class="tabs no-print">
+        <button :class="tab === 'sell' && 'on'" @click="go('sell')">판매</button>
+        <button :class="tab === 'list' && 'on'" @click="go('list')">판매 내역</button>
+        <button :class="tab === 'setting' && 'on'" @click="go('setting')">약 목록·합치기</button>
+    </div>
+
+    <!-- 판매 -->
+    <div x-show="tab === 'sell'" x-cloak>
+        <div class="section">
+            <div class="scan-wrap">
+                <input x-ref="scan" class="scan" x-model="query" placeholder="바코드를 찍거나 약 이름을 입력하고 Enter" autocomplete="off" aria-label="바코드 또는 약 이름"
+                       @keydown.enter.prevent="if (!$event.isComposing) enter()"
+                       @keydown.down.prevent="active = Math.min(active + 1, suggestions.length - 1)"
+                       @keydown.up.prevent="active = Math.max(active - 1, 0)"
+                       @keydown.escape="query = ''">
+                <div class="suggestions" x-show="suggestions.length">
+                    <template x-for="(p, i) in suggestions" :key="p.key">
+                        <div class="suggestion-item" :class="i === active && 'active'" @click="add(p)">
+                            <span x-text="p.name + (p.spec ? ' ' + p.spec : '')"></span>
+                            <span class="suggestion-price" x-text="won(p.price)"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+            <template x-if="form">
+                <form class="box" @submit.prevent="saveForm()">
+                    <h2>목록에 없는 약입니다. 한 번만 등록해 주세요</h2>
+                    <div class="form-row"><label class="form-label">바코드</label><input class="form-input" x-model="form.barcode" placeholder="없으면 비워 두세요"></div>
+                    <div class="form-row"><label class="form-label">약 이름</label><input class="form-input" x-ref="formName" x-model="form.name"></div>
+                    <div class="form-row"><label class="form-label">판매가</label><input class="form-input" x-ref="formPrice" x-model="form.price" inputmode="numeric"></div>
+                    <div class="bar"><button class="btn main" type="submit">등록하고 담기</button><button class="btn" type="button" @click="form = null; focusScan()">닫기</button></div>
+                </form>
+            </template>
+        </div>
+        <table class="tbl cart" x-show="cart.length">
+            <thead><tr><th>약 이름</th><th class="r">판매가</th><th class="r">수량</th><th class="r">금액</th><th></th></tr></thead>
+            <tbody>
+                <template x-for="(c, i) in cart" :key="c.key">
+                    <tr>
+                        <td><span x-text="c.name"></span> <span class="sub" x-text="c.spec"></span></td>
+                        <td class="r"><input class="n" type="number" min="0" x-model.number="c.price" aria-label="판매가"></td>
+                        <td class="r"><span class="qty">
+                            <button class="btn" @click="step(c, -1)" aria-label="수량 줄이기">−</button>
+                            <input class="n q" type="number" min="1" x-model.number="c.qty" aria-label="수량">
+                            <button class="btn" @click="step(c, 1)" aria-label="수량 늘리기">+</button></span></td>
+                        <td class="r"><b x-text="won(lineTotal(c))"></b></td>
+                        <td class="r"><button class="btn danger" @click="remove(i)">빼기</button></td>
+                    </tr>
+                </template>
+            </tbody>
+        </table>
+        <div class="sum"><span>받을 금액</span><b x-text="won(cartTotal)"></b></div>
+        <div class="section" x-show="cart.length" style="padding-bottom:0"><input class="form-input" style="width:100%" x-model="memo" placeholder="메모 (선택)" aria-label="메모"></div>
+        <div class="pay">
+            <template x-for="m in PAY_METHODS" :key="m">
+                <button class="btn main" :disabled="!cart.length || saving" @click="complete(m)" x-text="m + (m === '현금' ? '으로' : '로') + ' 받음'"></button>
+            </template>
+        </div>
+        <div class="ok" x-show="msg" x-text="msg" role="status"></div>
+    </div>
+
+    <!-- 내역 -->
+    <div x-show="tab === 'list'" x-cloak>
+        <div class="section bar">
+            <input type="date" class="btn" x-model="from" aria-label="시작 날짜"> ~ <input type="date" class="btn" x-model="to" aria-label="끝 날짜">
+            <button class="btn no-print" @click="exportExcel()" :disabled="!listed.length">엑셀로 저장</button>
+            <button class="btn no-print" @click="window.print()" :disabled="!listed.length">인쇄</button>
+        </div>
+        <div class="sum"><span x-text="'판매 ' + valid.length + '건'"></span><b x-text="won(total)"></b></div>
+        <div class="result-row bg-light">
+            <template x-for="m in PAY_METHODS" :key="m"><span class="result-label" x-text="m + ' ' + won(payTotal(m))"></span></template>
+        </div>
+        <div class="result-row" x-show="valid.length"><span class="result-label" :class="unposted ? 'warn' : ''"
+            x-text="unposted ? '아직 포스에 옮기지 않은 판매 ' + unposted + '건' : '모두 포스에 옮겼습니다'"></span></div>
+        <div class="section" x-show="!listed.length">이 기간에 기록된 판매가 없습니다.</div>
+        <div class="tbl-wrap" x-show="listed.length">
+            <table class="tbl">
+                <thead><tr><th>시간</th><th>약</th><th class="r">금액</th><th>포스에 옮김</th><th class="no-print"></th></tr></thead>
+                <tbody>
+                    <template x-for="s in listed" :key="s.id">
+                        <tr :class="s.voided ? 'voided' : (s.posted ? 'posted' : '')">
+                            <td><span x-show="from !== to" x-text="s.date.slice(5)"></span> <span x-text="s.time"></span><div class="sub" x-text="s.device"></div></td>
+                            <td><template x-for="(i, n) in s.items" :key="n"><div><span x-text="i.name + (i.spec ? ' ' + i.spec : '')"></span> <span class="sub" x-text="won(i.price) + ' × ' + i.qty"></span></div></template>
+                                <div class="sub" x-show="s.memo" x-text="'메모: ' + s.memo"></div></td>
+                            <td class="r"><b x-text="won(s.total)"></b><div class="sub" x-text="s.pay"></div></td>
+                            <td><input type="checkbox" class="chk" :checked="s.posted" x-show="!s.voided" @change="patch(s, { posted: $event.target.checked })" aria-label="포스에 옮김"></td>
+                            <td class="r no-print"><button class="btn danger" x-show="!s.voided" @click="voidSale(s)">판매 취소</button><span x-show="s.voided">취소됨</span></td>
+                        </tr>
+                    </template>
+                </tbody>
+            </table>
+        </div>
+        <div class="section" x-show="itemSummary.length">
+            <h2>품목별 합계</h2>
+            <div class="tbl-wrap"><table class="tbl">
+                <thead><tr><th>약 이름</th><th class="r">판매가</th><th class="r">수량</th><th class="r">금액</th></tr></thead>
+                <tbody><template x-for="r in itemSummary" :key="r.k"><tr>
+                    <td><span x-text="r.name + (r.spec ? ' ' + r.spec : '')"></span><div class="sub" x-text="r.barcode"></div></td>
+                    <td class="r" x-text="won(r.price)"></td><td class="r" x-text="r.qty"></td><td class="r" x-text="won(r.price * r.qty)"></td>
+                </tr></template></tbody>
+            </table></div>
+        </div>
+    </div>
+
+    <!-- 약 목록·합치기 -->
+    <div x-show="tab === 'setting'" x-cloak>
+        <div class="section" x-show="settingMsg" x-text="settingMsg" :class="settingMsg.startsWith('⚠') ? 'warn' : 'ok'" role="status"></div>
+        <div class="section border-b">
+            <h2>1. 이 PC 이름</h2>
+            <input class="form-input" x-model="device" placeholder="예: 카운터1" maxlength="20" aria-label="이 PC 이름">
+            <div class="sub">어느 PC에서 판 것인지 내역에 표시됩니다. PC마다 다르게 적어 주세요.</div>
+        </div>
+        <div class="section border-b">
+            <h2>2. 약 목록 (지금 <span x-text="products.length.toLocaleString()"></span>개)</h2>
+            <p class="sub" style="margin-bottom:0.5rem">알리미팜 포스에서 저장한 엑셀 파일을 올려 주세요. 가격이 바뀌면 다시 올리면 됩니다.</p>
+            <label class="btn main">엑셀 파일 고르기<input type="file" accept=".xlsx,.xls,.csv,.txt" hidden x-ref="listFile" @change="pickList($event)"></label>
+            <template x-if="imp">
+                <div class="box">
+                    <h2 x-text="imp.file"></h2>
+                    <p class="sub" style="margin-bottom:0.5rem">각 항목이 엑셀의 어느 칸인지 확인해 주세요.</p>
+                    <template x-for="f in [['name','약 이름'],['price','판매가'],['barcode','바코드'],['spec','규격']]" :key="f[0]">
+                        <div class="form-row"><label class="form-label" x-text="f[1]"></label>
+                            <select class="form-select" x-model="imp[f[0]]" :aria-label="f[1]">
+                                <option value="-1">없음</option>
+                                <template x-for="(h, i) in imp.headers" :key="i"><option :value="String(i)" x-text="h" :selected="imp[f[0]] === String(i)"></option></template>
+                            </select></div>
+                    </template>
+                    <p class="warn" x-show="!impResult">약 이름과 판매가 칸을 골라 주세요.</p>
+                    <template x-if="impResult">
+                        <div>
+                            <table class="tbl"><thead><tr><th>약 이름</th><th>바코드</th><th class="r">판매가</th></tr></thead><tbody>
+                                <template x-for="p in impResult.products.slice(0, 5)" :key="p.key"><tr><td x-text="p.name + (p.spec ? ' ' + p.spec : '')"></td><td x-text="p.barcode || '-'"></td><td class="r" x-text="won(p.price)"></td></tr></template>
+                            </tbody></table>
+                            <p class="sub" x-text="'저장할 약 ' + impResult.products.length.toLocaleString() + '개, 이름이나 가격이 없어 뺀 줄 ' + impResult.skipped + '개, 겹쳐서 마지막 것만 남긴 줄 ' + impResult.duplicated + '개'"></p>
+                            <p class="warn" x-show="impResult.badBarcode" x-text="'바코드 ' + impResult.badBarcode + '개가 8.8E+12처럼 뭉개져 있어 쓸 수 없습니다. 엑셀에서 바코드 칸을 «숫자»나 «텍스트»로 바꿔 다시 저장해 주세요.'"></p>
+                        </div>
+                    </template>
+                    <label class="checkbox-label" style="margin:0.5rem 0"><input type="checkbox" x-model="impReplace"> 지금 목록을 지우고 이 파일로 바꾸기</label>
+                    <div class="bar"><button class="btn main" :disabled="!impResult || !impResult.products.length" @click="applyList()">이대로 저장</button><button class="btn" @click="imp = null">취소</button></div>
+                </div>
+            </template>
+        </div>
+        <div class="section">
+            <h2>3. 여러 PC 합치기</h2>
+            <ol class="steps"><li>각 PC에서 «합치기 파일 저장»을 누릅니다.</li><li>파일을 USB나 메신저로 한 PC에 모읍니다.</li><li>그 PC에서 «합치기 파일 넣기»로 하나씩 넣습니다. 같은 파일을 두 번 넣어도 겹치지 않습니다.</li></ol>
+            <div class="bar"><button class="btn" @click="exportMerge()">합치기 파일 저장</button>
+                <label class="btn">합치기 파일 넣기<input type="file" accept=".json" hidden x-ref="mergeFile" @change="importMerge($event)"></label></div>
+            <p class="sub" style="margin-top:0.5rem">판매 기록은 이 PC의 브라우저에만 저장됩니다. 인터넷 사용 기록을 지울 때 «사이트 데이터»까지 지우면 함께 사라지니, 판매한 날에는 합치기 파일이나 엑셀을 저장해 두세요.</p>
+        </div>
+    </div>
+</div>
+<div class="footer no-print"><a href="./index.html">처방전 계산기로 가기</a> | 인터넷이 없어도 사용 가능</div>
+</div>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
