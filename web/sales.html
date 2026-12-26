@@ -7,7 +7,7 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <script defer src="js/alpine.min.js?v=20261226b"></script>
     <script src="js/xlsx.full.min.js?v=0.18.5"></script>
-    <script src="js/sales.js?v=20261226b"></script>
+    <script src="js/sales.js?v=20261226d"></script>
     <link rel="stylesheet" href="css/prescription.css?v=20261226b">
     <link rel="stylesheet" href="css/sales.css?v=20261226b">
     <link rel="manifest" href="manifest.json">
@@ -24,8 +24,18 @@
     <div class="tabs no-print">
         <button :class="tab === 'sell' && 'on'" @click="go('sell')">판매</button>
         <button :class="tab === 'list' && 'on'" @click="go('list')">판매 내역</button>
-        <button :class="tab === 'setting' && 'on'" @click="go('setting')">약 목록·합치기</button>
+        <button :class="tab === 'setting' && 'on'" @click="go('setting')">설정·합치기</button>
     </div>
+
+    <form class="section border-b no-print" x-show="locked" x-cloak @submit.prevent="unlock()">
+        <div class="box" style="margin-top:0">
+            <h2>약 목록 비밀번호</h2>
+            <p class="sub" style="margin-bottom:0.5rem">이 PC에서 한 번만 넣으면 됩니다. 약 목록이 자동으로 들어옵니다.</p>
+            <div class="bar"><input class="form-input" type="password" x-model="unlockPw" aria-label="약 목록 비밀번호" autocomplete="current-password" style="max-width:16rem">
+                <button class="btn main" type="submit" :disabled="busy || !unlockPw">열기</button></div>
+            <p x-show="unlockMsg" x-text="unlockMsg" :class="unlockMsg.startsWith('⚠') && 'warn'" role="status"></p>
+        </div>
+    </form>
 
     <!-- 판매 -->
     <div x-show="tab === 'sell'" x-cloak>
@@ -135,6 +145,8 @@
         </div>
         <div class="section border-b">
             <h2>2. 약 목록 (지금 <span x-text="products.length.toLocaleString()"></span>개)</h2>
+            <p class="sub" x-show="catalogVersion" x-text="'모든 PC가 같은 목록을 씁니다. ' + catalogVersion + ' 기준이며, 새 목록이 배포되면 인터넷이 될 때 자동으로 바뀝니다.'"></p>
+            <details :open="!catalogVersion && !locked" style="margin-top:0.5rem"><summary class="sub" style="cursor:pointer;margin-bottom:0.5rem">약 목록 바꾸기 (관리하는 PC에서만)</summary>
             <p class="sub" style="margin-bottom:0.5rem">알리미팜 포스에서 저장한 엑셀 파일을 올려 주세요. 가격이 바뀌면 다시 올리면 됩니다.</p>
             <label class="btn main">엑셀 파일 고르기<input type="file" accept=".xlsx,.xls,.csv,.txt" hidden x-ref="listFile" @change="pickList($event)"></label>
             <template x-if="imp">
@@ -162,9 +174,19 @@
                     <div class="bar"><button class="btn main" :disabled="!impResult || !impResult.products.length" @click="applyList()">이대로 저장</button><button class="btn" @click="imp = null">취소</button></div>
                 </div>
             </template>
+            <div class="box" x-show="products.length && !imp" style="border-color:#9ca3af">
+                <h2>모든 PC에 쓸 목록 파일 만들기</h2>
+                <p class="sub" style="margin-bottom:0.5rem">지금 이 PC의 약 목록을 비밀번호로 잠근 파일로 저장합니다. 이 파일을 앱에 배포하면 모든 PC가 같은 목록을 씁니다. 비밀번호는 10자 이상으로, 다른 곳에서 쓰지 않는 것으로 정해 주세요. 지난번과 같은 비밀번호를 쓰면 다른 PC에서 다시 묻지 않습니다.</p>
+                <form @submit.prevent="makeCatalog()">
+                    <div class="form-row"><label class="form-label">비밀번호</label><input class="form-input" type="password" x-model="newPw" aria-label="새 비밀번호" autocomplete="new-password"></div>
+                    <div class="form-row"><label class="form-label">한 번 더</label><input class="form-input" type="password" x-model="newPw2" aria-label="새 비밀번호 확인" autocomplete="new-password"></div>
+                    <button class="btn main" type="submit" :disabled="busy">잠근 파일 만들기</button>
+                </form>
+            </div>
+            </details>
         </div>
         <div class="section">
-            <h2>3. 여러 PC 합치기</h2>
+            <h2>3. 여러 PC 판매 기록 합치기</h2>
             <ol class="steps"><li>각 PC에서 «합치기 파일 저장»을 누릅니다.</li><li>파일을 USB나 메신저로 한 PC에 모읍니다.</li><li>그 PC에서 «합치기 파일 넣기»로 하나씩 넣습니다. 같은 파일을 두 번 넣어도 겹치지 않습니다.</li></ol>
             <div class="bar"><button class="btn" @click="exportMerge()">합치기 파일 저장</button>
                 <label class="btn">합치기 파일 넣기<input type="file" accept=".json" hidden x-ref="mergeFile" @change="importMerge($event)"></label></div>

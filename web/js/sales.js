@@ -41,6 +41,55 @@ async function dbPut(store, rows, clearFirst) {
     });
 }
 
+// ── 공용 약 목록 (data/otc_products.json) — 모든 PC가 같은 목록을 쓴다 ──
+// 앱과 저장소가 공개라서 목록은 비밀번호로 암호화해 둔다 (PBKDF2-SHA256 → AES-256-GCM).
+// 파일: { version, salt, iter, iv, data }  풀면: [[바코드, 이름, 규격, 판매가], ...]. 파일이 없으면 null.
+const KDF_ITER = 600000;
+const MIN_PASSWORD = 10;
+const toB64 = buf => { let s = ''; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); };
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function deriveKey(password, salt, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
+    return toB64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromB64(salt), iterations: iter }, base, 256));
+}
+const aesKey = k => crypto.subtle.importKey('raw', fromB64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
+// 비밀번호가 틀리면 예외가 난다
+async function decryptCatalog(c, key) {
+    const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(c.iv) }, await aesKey(key), fromB64(c.data));
+    return JSON.parse(new TextDecoder().decode(buf));
+}
+// 지금 배포된 목록과 비밀번호가 같으면 salt를 그대로 써서, 다른 PC에서 다시 묻지 않게 한다
+async function encryptCatalog(products, password, current, version) {
+    let salt = null, iter = KDF_ITER, key = null;
+    if (current) {
+        const k = await deriveKey(password, current.salt, current.iter);
+        try { await decryptCatalog(current, k); salt = current.salt; iter = current.iter; key = k; } catch (e) { /* 비밀번호를 바꾸는 경우 */ }
+    }
+    if (!key) { salt = toB64(crypto.getRandomValues(new Uint8Array(16))); key = await deriveKey(password, salt, iter); }
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const rows = products.map(p => [p.barcode, p.name, p.spec || '', p.price]);
+    const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(key), new TextEncoder().encode(JSON.stringify(rows)));
+    return { version, salt, iter, iv: toB64(iv), data: toB64(data) };
+}
+async function fetchCatalog() {
+    try {
+        const r = await fetch('data/otc_products.json', { cache: 'no-cache' });
+        if (!r.ok) return null;
+        const c = await r.json();
+        return c && c.version && c.salt && c.iter && c.iv && c.data ? c : null;
+    } catch (e) { return null; }
+}
+// 공용 목록으로 통일하되, 이 PC에서 «목록에 없는 약»으로 직접 등록한 것(local)은 남긴다
+function unifyProducts(rows, mine) {
+    const map = new Map();
+    for (const [barcode, name, spec, price] of rows) {
+        const key = productKey(barcode, name + (spec ? ' ' + spec : ''));
+        map.set(key, { key, barcode, name, spec, price });
+    }
+    mine.filter(p => p.local && !map.has(p.key)).forEach(p => map.set(p.key, p));
+    return [...map.values()];
+}
+
 const pad2 = n => String(n).padStart(2, '0');
 const dateKeyOf = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const timeOf = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
@@ -149,7 +198,8 @@ function salesApp() {
     const today = dateKeyOf(new Date());
     return {
         tab: 'sell', ready: false, error: '',
-        products: [], sales: [], byBarcode: new Map(),
+        products: [], sales: [], byBarcode: new Map(), catalogVersion: '',
+        locked: false, unlockPw: '', unlockMsg: '', newPw: '', newPw2: '', busy: false,
         device: localStorage.getItem('salesDevice') || '',
         query: '', active: 0,
         cart: [], memo: '', msg: '', saving: false,
@@ -161,6 +211,7 @@ function salesApp() {
         async init() {
             try {
                 await this.reload();
+                await this.syncCatalog();
                 this.cart = JSON.parse(localStorage.getItem('salesCart') || '[]');
             } catch (e) {
                 this.error = '이 브라우저에 저장할 수 없습니다. 시크릿 창이 아닌지 확인해 주세요. (' + (e && e.message) + ')';
@@ -170,10 +221,66 @@ function salesApp() {
             this.$watch('device', v => localStorage.setItem('salesDevice', v.trim()));
             this.$watch('query', () => { this.active = 0; });
             if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-            document.addEventListener('visibilitychange', () => { if (!document.hidden) this.reload().catch(() => {}); });
-            if (!this.device || !this.products.length) this.tab = 'setting';
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) this.reload().then(() => this.syncCatalog()).catch(() => {}); });
+            if (!this.products.length && !this.locked) this.tab = 'setting';
             this.ready = true;
             this.focusScan();
+        },
+        async syncCatalog() {
+            const c = await fetchCatalog();
+            if (!c) { this.catalogVersion = this.products.length ? localStorage.getItem('salesCatalog') || '' : ''; return; }
+            if (localStorage.getItem('salesCatalog') !== c.version || !this.products.length) {
+                const key = localStorage.getItem('salesKey');
+                let rows = null;
+                if (key) { try { rows = await decryptCatalog(c, key); } catch (e) { /* 비밀번호가 바뀜 */ } }
+                if (!rows) { this.locked = true; return; }
+                await this.applyCatalog(c, rows);
+            }
+            this.locked = false;
+            this.catalogVersion = c.version;
+        },
+        async applyCatalog(c, rows) {
+            await dbPut('products', unifyProducts(rows, this.products), true);
+            localStorage.setItem('salesCatalog', c.version);
+            this.setProducts(await dbAll('products'));
+        },
+        async unlock() {
+            if (this.busy) return;
+            this.busy = true;
+            this.unlockMsg = '확인하는 중입니다…';
+            const c = await fetchCatalog();
+            if (!c) this.unlockMsg = '⚠ 약 목록을 받지 못했습니다. 인터넷 연결을 확인해 주세요.';
+            else {
+                try {
+                    const key = await deriveKey(this.unlockPw, c.salt, c.iter);
+                    const rows = await decryptCatalog(c, key).catch(() => null);
+                    if (!rows) this.unlockMsg = '⚠ 비밀번호가 맞지 않습니다.';
+                    else {
+                        await this.applyCatalog(c, rows);
+                        localStorage.setItem('salesKey', key);
+                        this.catalogVersion = c.version;
+                        this.locked = false;
+                        this.unlockPw = this.unlockMsg = '';
+                        this.focusScan();
+                    }
+                } catch (e) { this.unlockMsg = '⚠ 저장하지 못했습니다: ' + (e && e.message); }
+            }
+            this.busy = false;
+        },
+        // 관리용: 이 PC의 약 목록을 잠근 파일로 만든다 → 저장소의 web/data/otc_products.json 으로 배포
+        async makeCatalog() {
+            if (this.busy) return;
+            if (this.newPw.length < MIN_PASSWORD) { this.settingMsg = `⚠ 비밀번호는 ${MIN_PASSWORD}자 이상으로 정해 주세요`; return; }
+            if (this.newPw !== this.newPw2) { this.settingMsg = '⚠ 두 비밀번호가 서로 다릅니다'; return; }
+            this.busy = true;
+            try {
+                const d = new Date();
+                const file = await encryptCatalog(this.products, this.newPw, await fetchCatalog(), `${dateKeyOf(d)} ${timeOf(d)}`);
+                downloadBlob(new Blob([JSON.stringify(file)], { type: 'application/json' }), 'otc_products.json');
+                this.settingMsg = `✔ 약 ${this.products.length.toLocaleString()}개를 잠근 파일(otc_products.json)로 저장했습니다`;
+                this.newPw = this.newPw2 = '';
+            } catch (e) { this.settingMsg = '⚠ 만들지 못했습니다: ' + (e && e.message); }
+            this.busy = false;
         },
         async reload() {
             const [p, s] = await Promise.all([dbAll('products'), dbAll('sales')]);
@@ -230,7 +337,7 @@ function salesApp() {
             const name = this.form.name.trim(), price = parseWon(this.form.price);
             if (!name || !(price > 0)) { alert('약 이름과 판매가격을 넣어 주세요.'); return; }
             const barcode = parseBarcode(this.form.barcode).code;
-            const p = { key: productKey(barcode, name), barcode, name, spec: '', price };
+            const p = { key: productKey(barcode, name), barcode, name, spec: '', price, local: true };
             try { await dbPut('products', [p]); } catch (e) { alert('저장하지 못했습니다: ' + e.message); return; }
             this.setProducts(this.products.filter(x => x.key !== p.key).concat(p));
             this.form = null;
@@ -379,8 +486,8 @@ function salesApp() {
                 const sales = data.sales.map(cleanSale).filter(Boolean);
                 const { changed, added } = mergeSales(this.sales, sales);
                 const have = new Set(this.products.map(p => p.key));
-                const fresh = data.products.filter(p => p && p.name && p.price >= 0 && !have.has(productKey(p.barcode, p.name)) && !have.has(p.key))
-                    .map(p => ({ key: String(p.key), barcode: String(p.barcode || ''), name: String(p.name), spec: String(p.spec || ''), price: Number(p.price) }));
+                const fresh = data.products.filter(p => p && (p.local || !this.catalogVersion) && p.name && p.price >= 0 && !have.has(productKey(p.barcode, p.name)) && !have.has(p.key))
+                    .map(p => ({ key: String(p.key), barcode: String(p.barcode || ''), name: String(p.name), spec: String(p.spec || ''), price: Number(p.price), local: !!p.local }));
                 await dbPut('sales', changed);
                 await dbPut('products', fresh);
                 await this.reload();
