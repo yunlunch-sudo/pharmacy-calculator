@@ -22,9 +22,19 @@ function normCode(c) {
 
 // 내 약국 개인 약품DB (localStorage) — 신규/누락 약품을 사용자가 한 번 입력하면 누적 학습
 function loadLocalDrugDb() {
-    try { return JSON.parse(localStorage.getItem('localDrugDb') || '{}'); }
+    let db;
+    try { db = JSON.parse(localStorage.getItem('localDrugDb') || '{}'); }
     catch (e) { return {}; }
+    // PC에 저장된 옛 약가가 확인된 새 상한금액을 가리지 않게 한다 (보험약만)
+    for (const code in VERIFIED_PRICES) {
+        if (db[code] && db[code].coverageType === 'insured') db[code].price = VERIFIED_PRICES[code];
+    }
+    return db;
 }
+// 내장 목록(HIRA_DB_VERSION) 이후 바뀐 것으로 확인된 상한금액. 전체 목록을 새로 만들면 비운다.
+const VERIFIED_PRICES = {
+    '643901621': 17, // 포리부틴드라이시럽 15→17원 (2026-06-01 적용)
+};
 function saveLocalDrugDb(db) {
     try { localStorage.setItem('localDrugDb', JSON.stringify(db)); } catch (e) {}
 }
