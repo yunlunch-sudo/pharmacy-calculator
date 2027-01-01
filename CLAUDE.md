@@ -233,16 +233,15 @@
 ### 10. 약가 관리
 
 #### 기준 데이터
-- **HIRA 약제급여목록및급여상한금액표**: `data/약제급여목록및급여상한금액표_(2026.3.1.)_공개용 1부.xlsx`
-- HIRA 사이트에서 정기적으로 최신 파일 다운로드하여 갱신
-- 다운로드: https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030014050000
+- **HIRA 약제급여목록및급여상한금액표 2027.1.1.** 반영 (21,533개, 산정불가 44개 제외)
+- 다운로드(매월 갱신): https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030014050000
 
 #### 약가 업데이트 절차
-1. HIRA에서 최신 엑셀 다운로드 → `data/` 폴더에 저장
-2. Python openpyxl로 엑셀 읽기: 제품코드(9번째 컬럼) + 상한금액(14번째 컬럼)
-3. `web/js/drug_db.js`의 보험코드(code)와 매칭하여 가격(price) 업데이트
-4. 8자리 코드는 `zfill(9)`로 패딩하여 매칭 (싱귤레어, 나조넥스 등)
-5. 비급여 약품(note에 "비보험"/"비급여")은 HIRA 대조 제외
+1. 심평원에서 최신 공개용 엑셀을 받는다 (엑셀은 커밋하지 않음)
+2. `python scripts/update_prices.py <엑셀> <기준일 예: 2027.1.1>` — 앱 내장 전체목록·기본DB·백엔드 DB 4개 파일을 한 번에 갱신. 비급여 note가 있는 약은 건드리지 않음
+3. `web/index.html`의 `?v=`와 `web/sw.js`의 `CACHE`를 올리고 커밋 + push
+- **PC별 개인DB보다 심평원 약가가 우선**(보험약만). 현재 목록 버전에서 사용자가 직접 고친 약가만 예외이고, 목록이 바뀌면 다시 목록 약가를 쓴다(`priceListVersion`)
+- 공개용 엑셀의 비고가 «약가유연계약 적용 약제»인 약(2027.1. 76개)은 실제 청구 단가가 별도합의 금액이라 PM+20 단가를 따라야 한다
 
 #### 약품 DB 현황
 - 총 308개 약품 (`web/js/drug_db.js`)
@@ -344,7 +343,7 @@
 ### 12. 관련 파일
 - `~/Downloads/약국조제수가계산방식(2026) - 행위별항목.csv`: 원본 데이터
 - `src/dispensing_fee/calculator.py`: 처방조제료 계산기
-- `data/약제급여목록및급여상한금액표_(2026.3.1.)_공개용 1부.xlsx`: 약가 기준 데이터
+- `scripts/update_prices.py`: 심평원 엑셀 → 약가 파일 일괄 갱신
 - `web/js/drug_db.js`: 약품 DB (약가 포함, 308개)
 - `web/js/eng2kor.js`: 영타→한타 자동 변환 엔진 (QWERTY→두벌식)
 - **GitHub Pages**: https://yunlunch-sudo.github.io/pharmacy-calculator/
@@ -369,9 +368,7 @@
 - 비급여 약(엔디멜라정 등)은 HIRA 미등재 → 사용자 1회 입력 → 개인DB로 누적.
 
 ### HIRA 약가 월간 갱신
-1. 심평원에서 최신 엑셀 다운로드: https://www.hira.or.kr/bbsDummy.do?pgmid=HIRAA030014050000
-2. `python ocr-backend/scripts/hira_to_json.py <엑셀파일>` 실행 → `data/drug_db.json` 갱신
-3. git commit + push → Render 자동 재배포 (3~5분)
+10번 «약가 업데이트 절차» 참고. push 하면 웹앱과 Render 백엔드가 함께 갱신된다.
 
 ### 약품 코드 정규화 + 개인DB 누적 학습
 - **코드 정규화**: 모든 약품코드를 9자리로 패딩(`normCode`). DB에 8자리(앞 0 누락)로 저장된 항목과 OCR 9자리 코드 간 매칭 보장 (예: 엔디멜라정 `73200040` ↔ `073200040`).

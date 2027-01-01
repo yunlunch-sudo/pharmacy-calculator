@@ -25,20 +25,27 @@ function loadLocalDrugDb() {
     let db;
     try { db = JSON.parse(localStorage.getItem('localDrugDb') || '{}'); }
     catch (e) { return {}; }
-    // PC에 저장된 옛 약가가 확인된 새 상한금액을 가리지 않게 한다 (보험약만)
-    for (const code in VERIFIED_PRICES) {
-        if (db[code] && db[code].coverageType === 'insured') db[code].price = VERIFIED_PRICES[code];
+    // PC에 저장된 옛 약가가 심평원 새 약가를 가리지 않게, 보험약은 내장 목록 약가를 쓴다.
+    // 단, 지금 목록을 쓰는 동안 직접 고친 약가(priceListVersion)는 존중한다 — 목록이 바뀌면 다시 목록 약가.
+    for (const d of Object.values(db)) {
+        if (d.coverageType !== 'insured' || d.priceListVersion === priceListVersion()) continue;
+        const p = officialPrices().get(d.code);
+        if (p) d.price = p;
     }
     return db;
 }
-// 내장 목록(HIRA_DB_VERSION) 이후 바뀐 것으로 확인된 상한금액. 전체 목록을 새로 만들면 비운다.
-const VERIFIED_PRICES = {
-    '643901621': 17, // 포리부틴드라이시럽 15→17원 (2026-06-01 적용)
-};
+function priceListVersion() {
+    return typeof HIRA_DB_VERSION === 'undefined' ? '' : HIRA_DB_VERSION;
+}
+let _OFFICIAL_PRICES = null;
+function officialPrices() {
+    if (!_OFFICIAL_PRICES) _OFFICIAL_PRICES = new Map(typeof HIRA_DB_DATA === 'undefined' ? [] : HIRA_DB_DATA.map(r => [r[0], r[2]]));
+    return _OFFICIAL_PRICES;
+}
 function saveLocalDrugDb(db) {
     try { localStorage.setItem('localDrugDb', JSON.stringify(db)); } catch (e) {}
 }
-function rememberDrug(row) {
+function rememberDrug(row, priceEdited) {
     const code = normCode(row.code);
     if (!code || !row.name) return;
     const db = loadLocalDrugDb();
@@ -49,6 +56,7 @@ function rememberDrug(row) {
         price: Number(row.unitPrice) || prev.price || 0,
         coverageType: row.coverageType || prev.coverageType || 'insured',
         isIncentive: !!row.isIncentive,
+        priceListVersion: priceEdited ? priceListVersion() : prev.priceListVersion,
         updatedAt: Date.now()
     };
     saveLocalDrugDb(db);
@@ -1173,7 +1181,7 @@ function prescriptionApp() {
                 if (d.coverageType === 'nonCovered') {
                     localStorage.setItem('nonCoveredPrice_' + code9, price);
                 }
-                if (d.name && price > 0) rememberDrug(d);  // 개인DB에 누적
+                if (d.name && price > 0) rememberDrug(d, true);  // 개인DB에 누적
             }
             this.recalcDrug(idx);
         },

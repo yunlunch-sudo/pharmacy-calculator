@@ -305,7 +305,7 @@ const DRUG_DB_DATA =
   {
     "name": "헥사메딘액0.12%(클로르헥시딘글루콘산염액)_(0.6mL/100mL)",
     "code": "642204291",
-    "price": 910,
+    "price": 1019,
     "note": "",
     "searchName": "헥사메딘액0.12%(클로르헥시딘글루콘산염액)_(0.6ml/100ml)"
   },
@@ -424,7 +424,7 @@ const DRUG_DB_DATA =
   {
     "name": "펠루비서방정(펠루비프로펜)_(45mg/1정)",
     "code": "671805860",
-    "price": 304,
+    "price": 234,
     "note": "",
     "searchName": "펠루비서방정(펠루비프로펜)_(45mg/1정)"
   },
@@ -438,7 +438,7 @@ const DRUG_DB_DATA =
   {
     "name": "실마진1%크림(설파디아진은)(수출명:EmzinCreamSilverSulfadiazine1%)_(0.2g/20g)",
     "code": "642702131",
-    "price": 1661,
+    "price": 1862,
     "note": "",
     "searchName": "실마진1%크림(설파디아진은)(수출명:emzincreamsilversulfadiazine1%)_(0.2g/20g)"
   },
@@ -571,7 +571,7 @@ const DRUG_DB_DATA =
   {
     "name": "셉트린정_(1정)",
     "code": "643900680",
-    "price": 61,
+    "price": 85,
     "note": "",
     "searchName": "셉트린정_(1정)"
   },
@@ -795,7 +795,7 @@ const DRUG_DB_DATA =
   {
     "name": "자디앙정10밀리그램(엠파글리플로진)_(10mg/1정)",
     "code": "653501460",
-    "price": 408,
+    "price": 312,
     "note": "",
     "searchName": "자디앙정10밀리그램(엠파글리플로진)_(10mg/1정)"
   },
@@ -886,7 +886,7 @@ const DRUG_DB_DATA =
   {
     "name": "리바로젯정2/10밀리그램_(1정)",
     "code": "644914960",
-    "price": 1307,
+    "price": 1223,
     "note": "",
     "searchName": "리바로젯정2/10밀리그램_(1정)"
   },
@@ -1026,14 +1026,14 @@ const DRUG_DB_DATA =
   {
     "name": "펠루비정(펠루비프로펜)_(30mg/1정)",
     "code": "671803380",
-    "price": 180,
+    "price": 96,
     "note": "",
     "searchName": "펠루비정(펠루비프로펜)_(30mg/1정)"
   },
   {
     "name": "네오덱스안연고_(5g)",
     "code": "645300053",
-    "price": 1522,
+    "price": 1587,
     "note": "",
     "searchName": "네오덱스안연고_(5g)"
   },
