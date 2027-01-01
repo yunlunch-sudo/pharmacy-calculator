@@ -7,7 +7,7 @@
     <script src="calculator.js"></script>
 </head>
 <body>
-<h2>처방조제료 계산기 JS 검증 (2026년 22개 + 2027년 15개)</h2>
+<h2>처방조제료 계산기 JS 검증 (2026년 22개 + 2027년 18개 + 본인부담 7개)</h2>
 <pre id="output"></pre>
 <script>
 const testCases = [
@@ -49,6 +49,21 @@ const testCases = [
     { name: "2027 3일/가루", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:3,isPowder:true}, expected: 8120 },
     { name: "2027 3일/마약", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:3,hasNarcotic:true}, expected: 7570 },
     { name: "2027 3일/비대면 (관리료 없음)", inp: {date:"2027-01-01",age:40,hour:10,powderDays:0,days:3,isNonFaceToFace:true}, expected: 7280 },
+    // 2027-01-01 윤약국 PM+20 실측
+    { name: "2027 실측 0세/외용단독/휴일17시/달빛", inp: {date:"2027-01-01",age:0,hour:17,powderDays:0,days:1,isHoliday:true,topicalOnly:true,isMoonlightPharmacy:true}, expected: 12890 },
+    { name: "2027 실측 5세/3일/휴일20시/달빛", inp: {date:"2027-01-01",age:5,hour:20,powderDays:0,days:3,isHoliday:true,isMoonlightPharmacy:true}, expected: 21220 },
+    { name: "2027 실측 12세/4일/휴일19시/달빛", inp: {date:"2027-01-01",age:12,hour:19,powderDays:0,days:4,isHoliday:true,isMoonlightPharmacy:true}, expected: 13950 },
+];
+
+// 정률 본인부담: [이름, 총약제비, 부담률%, 기대값] — 모두 약국 프로그램 값
+const copayCases = [
+    ["0세 외용", 25100, 21, 5200],
+    ["5세 3일", 23740, 21, 4900],
+    ["12세 4일", 18680, 30, 5600],
+    ["2세 (2026)", 18490, 21, 3800],
+    ["3세 흡입+가루+달빛 (2026)", 36920, 21, 7700],
+    ["케이스A (2026)", 31030, 30, 9300],
+    ["케이스B (2026)", 8980, 30, 2600],
 ];
 
 let passed = 0;
@@ -65,7 +80,15 @@ for (const tc of testCases) {
     output += `[${mark}] ${tc.name}: ${actual}원 ${ok ? '' : '(expected ' + tc.expected + '원)'}\n`;
 }
 
-output += `\n결과: ${passed}/${testCases.length} 통과, ${failed} 실패\n`;
+for (const [name, base, percent, expected] of copayCases) {
+    const actual = copayFloor100(base, percent);
+    const ok = actual === expected;
+    if (ok) passed++;
+    else failed++;
+    output += `[${ok ? 'PASS' : 'FAIL'}] 본인부담 ${name}: ${actual}원 ${ok ? '' : '(expected ' + expected + '원)'}\n`;
+}
+
+output += `\n결과: ${passed}/${testCases.length + copayCases.length} 통과, ${failed} 실패\n`;
 
 document.getElementById('output').textContent = output;
 

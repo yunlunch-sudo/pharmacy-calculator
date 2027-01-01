@@ -463,6 +463,9 @@ function prescriptionApp() {
 
         init() {
             this.checkHelper();
+            setInterval(() => this.tickNow(), 5000);
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) this.tickNow(); });
+            window.addEventListener('focus', () => this.tickNow());
             // 약품 DB는 drug_db.js에서 전역 변수로 로드됨 (오프라인 지원)
             if (DRUG_DB.length === 0 && typeof DRUG_DB_DATA !== 'undefined') {
                 DRUG_DB = DRUG_DB_DATA;
@@ -553,6 +556,15 @@ function prescriptionApp() {
                 const mm = String(now.getMinutes()).padStart(2, '0');
                 this.dispensingTime = `${hh}:${mm}`;
             }
+            if (this.birthDate) this.calculateAge(); // 날짜가 넘어가면 만 나이도 갱신
+            this.recalcAll();
+        },
+
+        // 화면을 켜 둬도 날짜·시각·공휴일이 멈추지 않게 분이 바뀌면 갱신 (수동 입력 중에는 그대로)
+        tickNow() {
+            if (this.manualMode) return;
+            const now = new Date();
+            if (Math.floor(now / 60000) !== Math.floor(this.autoNow / 60000)) this.refreshNow();
         },
 
         get timeLabel() {
@@ -690,14 +702,15 @@ function prescriptionApp() {
                 const feeInsured = (this.insuredDrugTotal > 0 || fullPay > 0) ? feeForCopay : 0;
                 const mainGroups = this.insuredMainGroupSums;           // 품목별 약가 목록
                 const incentive = this.insuredDrugIncentiveTotal;       // 저가인센티브분(별도)
+                // 일반·6세미만: 총약제비 × 부담률 → 100원 미만 버림 (copayFloor100).
+                // 조산아·65세이상은 실측 전이라 아래 종전 방식(R3) 유지.
+                const copayBase = this.insuredDrugTotalTrunc + feeInsured;
                 // 끝수처리 (R3, 2026-06-06 실측 5케이스 확정: single 3,600 / 4종 3,400 / 5종 3,500 / caseA 9,300 / caseB 2,600):
-                //  - 조제료분 = 100원 끝수처리 (6세미만 올림 / 그 외 반올림)
-                //  - 약가분 = 약품별로 10원 끝수처리 → 합산 → 100원 끝수처리 (6세미만 올림 / 그 외 내림)
-                //  ⚠️ 김혜담(흡입제+가루약+달빛)만 −200 미해결 — 외용/가루/달빛 섞인 처방의 별도 끝수 추정, 추가 실측 필요
-                const isCeil = (age !== null && age < 6 && !this.isPremature);
-                const feeR100  = isCeil ? (x => Math.ceil(x / 100) * 100) : (x => Math.round(x / 100) * 100);
-                const drugR10  = isCeil ? (x => Math.ceil(x / 10) * 10)   : (x => Math.floor(x / 10) * 10);
-                const drugR100 = isCeil ? (x => Math.ceil(x / 100) * 100) : (x => Math.floor(x / 100) * 100);
+                //  - 조제료분 = 100원 반올림
+                //  - 약가분 = 약품별로 10원 내림 → 합산 → 100원 내림
+                const feeR100  = x => Math.round(x / 100) * 100;
+                const drugR10  = x => Math.floor(x / 10) * 10;
+                const drugR100 = x => Math.floor(x / 100) * 100;
                 const pct = (rate) => feeR100(feeInsured * rate)
                                     + drugR100(mainGroups.reduce((s, g) => s + drugR10(g * rate), 0))
                                     + drugR100(drugR10(incentive * rate));
@@ -718,10 +731,10 @@ function prescriptionApp() {
                         desc = '65세이상 / 1.2만원초과 → 30%';
                     }
                 } else if (age !== null && age < 6) {
-                    insuredCopay = pct(0.2);
-                    desc = '6세미만 → 20%';
+                    insuredCopay = copayFloor100(copayBase, 21);
+                    desc = '6세미만 → 21%';
                 } else {
-                    insuredCopay = pct(0.3);
+                    insuredCopay = copayFloor100(copayBase, 30);
                     desc = '일반 → 30%';
                 }
             }

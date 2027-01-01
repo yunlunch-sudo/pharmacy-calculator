@@ -292,7 +292,8 @@ def compute_copay(main_group_sums, insured_incentive, fee_insured, full_pay, non
                   insurance_type, age, is_premature):
     """본인부담금 — 약국 프로그램 방식.
 
-    정률 본인부담은 조제료분·일반약가분(투약일수 그룹별)·저가인센티브분을 **각각**
+    일반(30%)·6세미만(21%)은 총약제비에 한 번에 곱해 100원 미만을 버린다.
+    조산아·65세이상은 종전 방식: 조제료분·일반약가분(투약일수 그룹별)·저가인센티브분을 **각각**
     본인부담률 적용 후 100원 올림하여 합산한다 (총액 한 번에 계산하지 않음).
       예) 조제료 11,570×20%=2,314 → 2,400,
           내복5일 12,526×20%=2,505 → 2,600, 점안1일 3,289×20%=658 → 700,
@@ -311,15 +312,10 @@ def compute_copay(main_group_sums, insured_incentive, fee_insured, full_pay, non
         return {"amount": grand_total, "desc": labels[insurance_type] + " → 100%"}
 
     # 끝수처리(100원 단위) — 실측 확정 (10개 케이스 일치):
-    #   6세미만(조산아 제외): 조제료·약가·인센 모두 올림(ceil)
-    #   그 외(성인·65세·조산아): 조제료분은 내림(floor), 약가·인센분은 반올림(4사5입)
+    #   65세·조산아: 조제료분은 내림(floor), 약가·인센분은 반올림(4사5입)
     #   결정 케이스: 달빛 11세 조제료 14,640×30%=4,392 → 내림 4,300 (반올림이면 4,400, 프로그램 7,700)
-    if age is not None and age < 6 and not is_premature:
-        r_fee = lambda x: math.ceil(x / 100) * 100
-        r_drug = lambda x: math.ceil(x / 100) * 100
-    else:
-        r_fee = lambda x: math.floor(x / 100) * 100             # 조제료분 내림
-        r_drug = lambda x: math.floor(x / 100 + 0.5) * 100      # 약가·인센분 반올림(4사5입)
+    r_fee = lambda x: math.floor(x / 100) * 100             # 조제료분 내림
+    r_drug = lambda x: math.floor(x / 100 + 0.5) * 100      # 약가·인센분 반올림(4사5입)
 
     # 정률: 조제료분 + 일반약가분(투약일수 그룹별) + 저가인센티브분 각각 끝수처리 후 합산
     def pct(rate):
@@ -327,6 +323,13 @@ def compute_copay(main_group_sums, insured_incentive, fee_insured, full_pay, non
         drug_part = sum(r_drug(g * rate) for g in main_group_sums)
         inc_part = r_drug(insured_incentive * rate)
         return fee_part + drug_part + inc_part
+
+    # 일반·6세미만: 총약제비(급여 약가 10원 절사 + 조제료) × 부담률 → 100원 미만 버림
+    # (2027-01-01 실측 3건으로 확정. 조산아·65세이상은 실측 전이라 위 pct 유지)
+    copay_base = (sum(main_group_sums) + insured_incentive) // 10 * 10 + fee_insured
+
+    def floor100(percent):
+        return int(copay_base * percent // 10000) * 100
 
     insured = insured_total
     if insurance_type == "subHealth":
@@ -348,9 +351,9 @@ def compute_copay(main_group_sums, insured_incentive, fee_insured, full_pay, non
             else:
                 copay, desc = pct(0.3), "65세이상 / 1.2만원초과 → 30%"
         elif age is not None and age < 6:
-            copay, desc = pct(0.2), "6세미만 → 20%"
+            copay, desc = floor100(21), "6세미만 → 21%"
         else:
-            copay, desc = pct(0.3), "일반 → 30%"
+            copay, desc = floor100(30), "일반 → 30%"
 
     total = copay + extra_pay
     if extra_pay > 0:

@@ -201,3 +201,9 @@ function calculate(inp) {
 
     return result;
 }
+
+// 정률 본인부담금: 총약제비(급여 약가 10원 절사 + 조제료) × 부담률(%) → 100원 미만 버림.
+// 2027-01-01 약국 프로그램 실측 3건(6세미만 21% 2건, 12세 30% 1건)으로 확정.
+function copayFloor100(insuredBase, percent) {
+    return Math.floor(insuredBase * percent / 10000) * 100;
+}
