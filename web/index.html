@@ -35,7 +35,10 @@
                 <div class="section-title">환자 정보</div>
                 <div class="form-row">
                     <label class="form-label">이름</label>
-                    <input type="text" x-model="patientName" class="form-input" placeholder="환자 이름" maxlength="20">
+                    <input type="text" x-model="patientName" @keydown="onNameKeydown($event)" class="form-input" placeholder="환자 이름" maxlength="20" lang="ko" autocomplete="off" data-field="patientName">
+                    <div class="label-store" style="flex:none;width:2.6rem" title="영문 이름을 넣을 때만 눌러 «영어»로 바꾸세요. 새 처방이면 다시 한글입니다">
+                        <button :class="nameKorean ? 'on' : ''" @click="nameKorean = !nameKorean" x-text="nameKorean ? '한글' : '영어'">한글</button>
+                    </div>
                     <div class="label-store" style="flex:none;width:5.5rem" title="환자 라벨에 나옵니다">
                         <button :class="patientSex === '남' ? 'on' : ''" @click="patientSex = patientSex === '남' ? '' : '남'">남</button>
                         <button :class="patientSex === '여' ? 'on' : ''" @click="patientSex = patientSex === '여' ? '' : '여'">여</button>
@@ -486,7 +489,7 @@
     <div class="footer">윤약국 처방전 계산기 | <span x-text="autoNow.getFullYear()"></span>년 수가 기준(환산지수 <span x-text="getConversionIndex(feeDateKey(autoNow))"></span>원) | 약품 목록: 약국 DB + 심평원 급여목록(<span x-text="typeof HIRA_DB_VERSION !== 'undefined' ? HIRA_DB_VERSION : '-'"></span>) | 오프라인 사용 가능</div>
 </div>
 
-<script src="js/app.js?v=20270101c"></script>
+<script src="js/app.js?v=20270101d"></script>
 <script>
 // 크롬 «앱으로 설치» + 인터넷이 잠깐 끊겨도 열리도록 (https 에서 동작)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -429,6 +429,8 @@ function prescriptionApp() {
     return {
         // 환자 정보
         patientName: '',
+        nameKorean: true,        // 이름 칸: 영문 키로 쳐도 한글로 (false면 영문 그대로)
+        _nameBuf: null,
         patientSex: '',          // 환자 라벨용 '남' | '여'
         patientLabelOn: true,    // 환자 이름 라벨 뽑기
         helper: null,            // 라벨 도우미 /health 응답 (없으면 null → 미리보기만)
@@ -511,6 +513,32 @@ function prescriptionApp() {
             this.$watch('injectionOnly', () => this.recalcAll());
             this.$watch('copayRate', () => this.recalcAll());
             this.$watch('age', () => this.recalcAll());
+        },
+
+        // 이름 칸은 한/영 상태와 상관없이 한글로. 커서 위치에서 이어 친 영문 키만 모아 조합한다.
+        onNameKeydown(e) {
+            if (!this.nameKorean || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+            const el = e.target, pos = el.selectionStart, end = el.selectionEnd;
+            let b = this._nameBuf;
+            const live = b && pos === end && pos === b.head.length + b.kor.length && el.value === b.head + b.kor + b.tail;
+            let eng;
+            if (/^[a-zA-Z]$/.test(e.key)) {
+                // Caps Lock이 켜져 있어도 Shift를 눌렀을 때만 쌍자음
+                const up = e.key.toUpperCase();
+                const ch = e.shiftKey && ENG_KEY_MAP[up] ? up : e.key.toLowerCase();
+                if (!live) b = { head: el.value.slice(0, pos), tail: el.value.slice(end), eng: '', kor: '' };
+                eng = b.eng + ch;
+            } else if (e.key === 'Backspace' && live && b.eng) {
+                eng = b.eng.slice(0, -1);
+            } else return;
+            e.preventDefault();
+            const kor = engToKor(eng);
+            const value = b.head + kor + b.tail;
+            if (el.maxLength > 0 && value.length > el.maxLength) return;
+            this._nameBuf = { head: b.head, tail: b.tail, eng, kor };
+            el.value = value;
+            this.patientName = value;
+            el.setSelectionRange(b.head.length + kor.length, b.head.length + kor.length);
         },
 
         onBirthInput() {
@@ -866,6 +894,7 @@ function prescriptionApp() {
 
         // 약품 관련 — 영타→한타 자동 변환 (keydown에서 영문 가로채기)
         onDrugKeydown(idx, event) {
+            if (event.ctrlKey || event.metaKey || event.altKey) return;   // 붙여넣기 등 단축키는 그대로
             const drug = this.drugs[idx];
             if (!drug._rawEng) drug._rawEng = '';
             const key = event.key;
@@ -1633,6 +1662,7 @@ function prescriptionApp() {
 
         resetAll() {
             this.patientName = '';
+            this.nameKorean = true;
             this.patientSex = '';
             this.patientLabelOn = true;
             this.labelMsg = '';
